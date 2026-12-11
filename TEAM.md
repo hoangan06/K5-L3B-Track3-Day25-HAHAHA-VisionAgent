@@ -66,6 +66,31 @@ Mỗi thành viên sao chép mục mẫu bên dưới, đổi tiêu đề thành
   - Mọi lệnh gọi model ghi nối vào cùng `raw_traces.jsonl`, nên trước mỗi lần sweep đã báo nhóm tạm dừng probe/main/stress, `git pull`, chạy xong commit và push ngay để giữ chuỗi hash không gãy. Chạy lại sweep ghi đè `token_sweep.csv` nhưng không xoá trace cũ.
   - Lần 1 không ra sweet spot: vẽ box gold và box dự đoán lên ảnh để tìm nguyên nhân (hai vùng hư hại, prompt mơ hồ), sau đó thêm `evidence_hint` mô tả lỗ thủng cho ảnh sweep — không đổi ảnh, không đổi gold box — rồi chạy lại.
 
+## VuDuyKhanh-2A202603865
+
+- Vai trò: Core Pipeline Lead (Bước 5 và Bước 6)
+- Phần đã làm (file / commit):
+  - Bước 5 (commit "feat: viết enforce_consistency và vẽ overlay gold/pred"): `src/lab25/pipeline.py` → `enforce_consistency`. Chuẩn hoá decision/reason bằng `normalize_decision` / `normalize_reason`; model tự abstain (`abstain=true` hoặc `decision=ABSTAIN`) → ABSTAIN, reason hợp lệ (mặc định `MISSING_EVIDENCE`), bỏ box; không abstain mà decision sai, thiếu box hoặc box không qua `box_errors` → ép ABSTAIN + `MISSING_EVIDENCE` và ghi lý do vào `consistency_fix`; box hợp lệ được làm tròn thành int rồi kiểm tra lại lần nữa (làm tròn có thể làm box suy biến).
+  - Bước 6, overlay (cùng commit): `src/lab25/overlay.py` → `norm1000_to_pixels` (đổi 0–1000 sang pixel, clip trong khung ảnh) và `draw_overlay` (GOLD xanh lá, PRED đỏ, nét ≥ 3 px tỉ lệ theo ảnh, nhãn GOLD đặt trên box và PRED dưới box để không đè nhau khi hai box gần trùng, caption nền đen).
+  - Bước 6, chạy main (commit "chạy main: thêm predictions_main.jsonl, overlays và trace"): `run_lab.py main` → `submission/predictions_main.jsonl`, 3 trace main nối tiếp trong `submission/raw_traces.jsonl`; `run_lab.py overlays` → `submission/overlays/`.
+
+    | image_id | pred box | gold box | IoU | decision / gold | trace_id |
+    |---|---|---|---|---|---|
+    | dmg_01 | [244, 161, 685, 714] | [255, 163, 683, 715] | 0.965 | APPROVE / APPROVE | `b0a608fe3a0c45be` |
+    | inv_01 | [309, 673, 552, 767] | [308, 668, 593, 781] | 0.709 | APPROVE / APPROVE | `d4f32d3928584ad1` |
+    | pod_01 | [433, 553, 679, 897] | [435, 556, 680, 900] | 0.971 | APPROVE / APPROVE | `286308851429405b` |
+
+    IoU@0.5, Decision Accuracy và Strict Joint Pass đều 3/3; không dòng nào phải sửa (`consistency_fix = null`), `prediction_errors` rỗng cho cả 3 dòng.
+- Điều đã hiểu được:
+  - `enforce_consistency` là lớp chặn cuối trước khi prediction được ghi: model có thể trả decision APPROVE mà không có box, hoặc box quá to/quá nhỏ. Thay vì để dòng đó INVALID, pipeline đổi thành ABSTAIN có lý do, vì "từ chối có ghi chú" an toàn hơn "quyết định không có bằng chứng". Hệ quả là quy tắc này có thể làm đổi decision trên tập main, nên `consistency_fix` phải ghi lại để giải thích được.
+  - IoU@0.5 và Decision Accuracy đo hai thứ khác nhau: ở `inv_01` decision đúng và IoU 0.709 vì box pred ôm sát con số `1,090` còn gold khoanh cả vòng tròn. Nếu model khoanh nhầm ô tổng trong bảng (hoá đơn có hai chỗ ghi `1,090`) thì decision vẫn đúng nhưng IoU gần 0, tức là "đúng quyết định, sai bằng chứng", lỗi khó phát hiện nhất.
+  - Grader không tin box trong prediction mà dựng lại từ `raw_response` trong trace qua `converter.py`, nên không được sửa tay box hay trace; muốn đổi kết quả chỉ có cách chạy lại.
+  - Mỗi trace lưu hash của trace trước, nên `raw_traces.jsonl` là một chuỗi tuyến tính: hai máy cùng ghi từ một điểm sẽ tạo hai nhánh không gộp được.
+- Khó khăn và cách xử lý:
+  - Chuỗi trace bị rẽ nhánh: lần chạy main đầu tiên trên máy mình nối sau trace 10, trong lúc đó bạn Tú chạy lại sweep và push 4 trace mới cũng nối sau trace 10. `git pull` báo conflict ở `raw_traces.jsonl`. Không tự gộp file (gộp kiểu gì chuỗi hash cũng gãy); sao lưu kết quả cũ ra ngoài repo, bỏ 3 trace main chưa push, pull bản của nhóm rồi chạy lại main để trace mới nối sau trace 14. Kết quả lần chạy lại giống hệt lần đầu, chỉ đổi `trace_id`. Rút kinh nghiệm: báo nhóm "đang giữ trace" trước khi chạy và push ngay sau khi chạy.
+  - Lần chạy lại đầu tiên bị `NotFoundError 404` do tunnel ngrok vừa được chạy lại; kiểm tra `raw_traces.jsonl` không bị ghi thêm dòng nào, `ping` lại đến khi ra `pong` rồi mới chạy main.
+  - Máy chỉ có Python 3.15 mới ra mắt nên tạo `.venv` bằng Python 3.14 cho chắc tương thích thư viện; URL và key endpoint để trong `.env` (đã nằm trong `.gitignore`), không commit.
+
 ## HoVaTen-MSSV
 
 - Vai trò:
