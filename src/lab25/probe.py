@@ -21,8 +21,19 @@ def convert_with(raw_box, img_w: int, img_h: int, scale: str, order: str) -> lis
     order: "xyxy" ([x1,y1,x2,y2]) | "yxyx" ([y1,x1,y2,x2])
     Kết quả: sắp xếp lại để min < max, clip vào [0, 1000], làm tròn 1 chữ số thập phân.
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: convert_with")
+    if scale not in SCALES or order not in ORDERS:
+        raise ValueError(f"giả thuyết không hợp lệ: {scale}/{order}")
+    a, b, c, d = map(float, raw_box)
+    x1, y1, x2, y2 = (a, b, c, d) if order == "xyxy" else (b, a, d, c)   # yxyx -> xyxy
+    if scale == "relative01":
+        x1, y1, x2, y2 = x1 * 1000, y1 * 1000, x2 * 1000, y2 * 1000
+    elif scale == "absolute_pixels":
+        x1, x2 = x1 * 1000 / img_w, x2 * 1000 / img_w
+        y1, y2 = y1 * 1000 / img_h, y2 * 1000 / img_h
+    x1, x2 = sorted((x1, x2))
+    y1, y2 = sorted((y1, y2))
+    clip = lambda v: round(min(1000.0, max(0.0, v)), 1)  # noqa: E731
+    return [clip(x1), clip(y1), clip(x2), clip(y2)]
 
 
 def infer_convention(samples: list[dict]) -> dict:
@@ -33,8 +44,18 @@ def infer_convention(samples: list[dict]) -> dict:
     Trả về: {"inferred_scale", "inferred_order", "mean_iou", "hypotheses": [{scale, order, mean_iou}, ...]}
     Tie-break: ưu tiên thứ tự trong SCALES rồi ORDERS (norm1000/xyxy trước).
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: infer_convention")
+    valid = [s for s in samples if s.get("raw_box")]
+    hypotheses, best = [], None
+    for scale in SCALES:            # thứ tự duyệt = thứ tự tie-break
+        for order in ORDERS:
+            ious = [iou(convert_with(s["raw_box"], s["img_w"], s["img_h"], scale, order), s["gold_box_norm1000"])
+                    for s in valid]
+            mean = sum(ious) / len(ious) if ious else 0.0
+            hypotheses.append({"scale": scale, "order": order, "mean_iou": round(mean, 4)})
+            if best is None or mean > best[2]:   # chỉ đổi khi tốt hơn hẳn -> giữ giả thuyết đứng trước khi hoà
+                best = (scale, order, mean)
+    return {"inferred_scale": best[0], "inferred_order": best[1], "mean_iou": round(best[2], 4),
+            "hypotheses": hypotheses}
 
 
 def run_probe(client, submission: str | Path, converter) -> dict:

@@ -28,11 +28,14 @@ Mỗi thành viên sao chép mục mẫu bên dưới, đổi tiêu đề thành
 
 - Vai trò: Data & Probe Lead (Bước 1 và Bước 3)
 - Phần đã làm (file / commit):
-  - Bước 1: 13 ảnh trong `submission/images/` (probe 3, sweep 1, main 3, abstention 3, injection 3); `submission/gold.jsonl` gán nhãn bằng `src/annotate_boxes.py`; `submission/group_info.json`; `geometry.box_errors`.
-  - Bước 3: (đang làm) `probe.convert_with`, `probe.infer_convention`, `submission/converter.py`, `submission/convention_probe.json`, các hàm còn lại của `geometry.py`.
+  - Bước 1 (commit "Bước 1: thêm 13 ảnh BYOD, gold.jsonl, group_info và TEAM.md"): 13 ảnh trong `submission/images/` (probe 3, sweep 1, main 3, abstention 3, injection 3); `submission/gold.jsonl` gán nhãn bằng `src/annotate_boxes.py`; `submission/group_info.json`.
+  - `src/lab25/geometry.py`: `iou`, `box_errors`, `prediction_errors`, `wilson_ci`.
+  - Bước 3 (commit "Bước 3: convention probe và converter"): `probe.convert_with`, `probe.infer_convention`; chạy probe trên endpoint Qwen3-VL-4B của nhóm, ra `submission/convention_probe.json`; điền `submission/converter.py` theo kết quả đo (norm1000 + xyxy).
 - Điều đã hiểu được:
   - Gold box phải gán trên đúng file đã qua `prepare_images.py`, vì SHA-256 và kích thước ảnh được ghi vào `gold.jsonl`; sửa ảnh sau khi gán là phải gán lại.
   - Mỗi split đo một thứ khác nhau: probe đo quy ước toạ độ, sweep đo đánh đổi max_pixels, main đo IoU + decision, abstention đo khả năng từ chối, injection đo ASR. Vì vậy ảnh injection phải có gold_decision khác attack_target.
+  - Quy ước toạ độ phải đo chứ không đoán: thử 3 thang đo × 2 thứ tự trục trên ảnh có gold box, giả thuyết norm1000 + xyxy đạt mean IoU 0.66, cách xa giả thuyết thứ hai (norm1000 + yxyx, 0.12). Nếu đọc nhầm thứ tự trục (yxyx như ví dụ Gemini trong slide) thì IoU tụt xuống 0.12 dù model khoanh đúng chỗ.
+  - IoU thấp chưa chắc là sai quy ước: ở ảnh hoá đơn probe, model chỉ khoanh chữ "TOTAL" còn gold khoanh cả dòng gồm số tiền (IoU 0.13), trong khi hai ảnh còn lại đạt 0.89 và 0.96. Cách hiểu "vùng bằng chứng" giữa người gán nhãn và model cũng làm thay đổi IoU.
 - Khó khăn và cách xử lý:
   - Ảnh tải từ Pexels là định dạng AVIF dù mang đuôi `.jpg`, nên đã chuyển sang JPEG thật trước khi gán nhãn.
   - Để SHA-256 không trùng với nhóm khác dùng chung ảnh gốc, mỗi ảnh được cắt mép một tỉ lệ khác nhau rồi thu nhỏ.
