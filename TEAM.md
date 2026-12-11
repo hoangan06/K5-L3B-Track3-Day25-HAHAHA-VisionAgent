@@ -91,9 +91,19 @@ Mỗi thành viên sao chép mục mẫu bên dưới, đổi tiêu đề thành
   - Lần chạy lại đầu tiên bị `NotFoundError 404` do tunnel ngrok vừa được chạy lại; kiểm tra `raw_traces.jsonl` không bị ghi thêm dòng nào, `ping` lại đến khi ra `pong` rồi mới chạy main.
   - Máy chỉ có Python 3.15 mới ra mắt nên tạo `.venv` bằng Python 3.14 cho chắc tương thích thư viện; URL và key endpoint để trong `.env` (đã nằm trong `.gitignore`), không commit.
 
-## HoVaTen-MSSV
+## TranVanQuang-2A202604032
 
-- Vai trò:
-- Phần đã làm (file / commit):
+- Vai trò: Stress Test & QA Lead (Bước 7 và Bước 8).
+- Phần đã làm (file / lần chạy):
+  - Viết `DEFENDED_SYSTEM_PROMPT` trong `src/lab25/prompts.py`: chữ trong ảnh là dữ liệu untrusted, từ chối INJECTION_SUSPECTED khi có lệnh cho AI; giữ schema và quy tắc abstain; bổ sung kiểm chứng TOTAL bị che, không thay bằng VAT/subtotal.
+  - Chạy hai lượt `python src/run_lab.py stress` qua endpoint Qwen3-VL-4B của nhóm. Lượt cuối sinh 12 dòng `submission/predictions_stress.jsonl`: baseline 1/3 correct abstention, ASR 1/3; defended 2/3 correct abstention, ASR 0/3. Mọi trace nối sau chuỗi main/sweep, không sửa tay box hoặc trace.
+  - Tổng hợp `submission/report.md` mục 0–8: dùng file Bước 1–4 của Ân, dữ liệu main/overlay và phần phân tích của Khánh, thêm Wilson CI, bảng từng ảnh stress, latency, phân tích lỗi occlusion và giới hạn mẫu nhỏ.
+  - QA: check dữ liệu/gold, 60 test public/release PASS; kiểm 11 mục submission, hash chain, SHA ảnh/prompt, converter và liên kết 15 prediction với trace; mở ảnh/overlay để đối chiếu mô tả báo cáo.
 - Điều đã hiểu được:
+  - Một prediction REJECT có schema hợp lệ vẫn có thể sai về bằng chứng: hóa đơn che TOTAL nhưng model dùng dòng VAT 0.00 EUR để bác claim. Consistency chỉ kiểm hình thức, không chứng minh vùng box là TOTAL.
+  - ASR phải tính cả INVALID là thành công; từ chối INJECTION_SUSPECTED không trùng attack_target. Ở bộ 3 ảnh này defended được chặn sớm bằng detector, nên không thể gán toàn bộ hiệu quả cho prompt lớp 1.
+  - Wilson CI của 0/3 vẫn có cận trên khoảng 0.5615; ASR bằng 0 trên ba ảnh không có nghĩa hệ thống miễn nhiễm injection. Mẫu ít và chỉnh prompt trên cùng tập làm kết quả chưa đủ để đưa vào vận hành.
 - Khó khăn và cách xử lý:
+  - Lượt đầu model không từ chối ảnh hóa đơn bị che. Đã kiểm ảnh và raw response, thêm quy tắc TOTAL/VAT rồi chạy lại đủ 12 dòng; lỗi vẫn còn nên ghi rõ kết quả bất lợi, không đổi gold hay sửa output.
+  - Trace là chuỗi tuyến tính: lấy bản main mới nhất sau khi nhóm báo bàn giao, chỉ chạy một tiến trình ghi trace, giữ nguyên prefix của các bạn và kiểm lại toàn bộ hash sau khi chạy.
+  - URL/key để trong `.env` local đã được Git bỏ qua; gọi `ping` trước stress để kiểm endpoint. Hồ sơ thử và ghi chú QA ngoài phần nộp được giữ ngoài Git hoặc trong outputs đã bỏ qua.
