@@ -46,17 +46,25 @@ Mỗi thành viên sao chép mục mẫu bên dưới, đổi tiêu đề thành
 - Phần đã làm (file / commit):
   - Bước 2: chạy `src/Colab_Host_Qwen3_VL_4B_T4.ipynb` trên Colab T4 (Qwen3-VL-4B-Instruct 4-bit NF4, FastAPI chuẩn OpenAI, tunnel ngrok với authtoken lưu trong Colab Secrets); chia sẻ `VLM_BASE_URL` + `VLM_API_KEY` cho nhóm, kiểm tra `run_lab.py ping` → `pong`, giữ endpoint sống suốt buổi lab.
   - `src/lab25/sweep.py`: `find_sweet_spot` (max_pixels thấp nhất có `box_survived`, nhận cả bool lẫn chuỗi "True"/"False" khi đọc lại từ CSV).
-  - Bước 4 (commit "Bước 4: token sweep"): chạy `run_lab.py sweep` ở 4 mức 100352 / 200704 / 401408 / 802816 trên ảnh `sweep_damage`, ra `submission/token_sweep.csv` và 4 trace sweep trong `submission/raw_traces.jsonl`.
+  - Bước 4, lần 1 (commit "Bước 4: token sweep (4 mức, không mức nào box sống)"): chạy `run_lab.py sweep` ở 4 mức 100352 / 200704 / 401408 / 802816 trên ảnh `sweep_damage` với prompt mặc định; không mức nào đạt IoU ≥ 0.5.
+  - Bước 4, lần 2 (sau commit "Thêm evidence_hint cho ảnh sweep để chỉ rõ vùng hư hại cần khoanh"): chạy lại sweep cùng 4 mức, ra `submission/token_sweep.csv` hiện tại và 4 trace mới nối tiếp trong `submission/raw_traces.jsonl` (trace lần 1 giữ nguyên). **Sweet spot = 200704.**
+
+    | max_pixels | processed WH | visual_tokens | latency_ms | peak_memory_mb | pred_box_norm1000 | IoU | survived |
+    |---|---|---|---|---|---|---|---|
+    | 100352 | 384×256 | 96 | 4572.8 | 2877.9 | [377, 729, 500, 824] | 0.0 | False |
+    | 200704 | 544×352 | 187 | 5341.4 | 2902.9 | [657, 688, 830, 776] | 0.7106 | True |
+    | 401408 | 768×512 | 384 | 4689.7 | 2955.9 | [657, 695, 827, 784] | 0.673 | True |
+    | 802816 | 1088×704 | 748 | 6007.3 | 3078.9 | [657, 697, 826, 774] | 0.6259 | True |
 - Điều đã hiểu được:
   - `max_pixels` quyết định số visual token: Qwen3-VL cắt ảnh theo ô 32×32 px (patch 16 × merge 2), nên token tăng gần tuyến tính theo budget (96 → 187 → 384 → 748 khi max_pixels tăng 8 lần). Server resize ảnh một lần theo budget và trả `processed_image_wh` (384×256 → 1088×704).
-  - Chi phí không tăng đều: peak memory chỉ tăng ~200 MB (2877 → 3079 MB) vì phần lớn VRAM là trọng số model, nhưng latency nhảy từ ~3.6 s lên 14.7 s ở mức 802816. Gấp đôi token chưa chắc đáng giá nếu box không tốt hơn.
-  - Sweet spot chỉ có nghĩa khi đề bài khoanh vùng không mơ hồ. Ảnh sweep có hai chỗ hư hại (nắp trên bị rách và lỗ thủng góc dưới phải); gold khoanh lỗ thủng, còn prompt chung "the visible damage" nên model khoanh nắp rách (200704, 401408) hoặc cả thùng (100352, 802816). Kết quả: không mức nào đạt IoU ≥ 0.5, sweet spot = None — đo được chi phí theo budget nhưng không đo được ngưỡng độ phân giải làm mất box.
-  - IoU ≈ 0 không có nghĩa converter sai: vẽ box dự đoán lên ảnh thì box rơi đúng vào vật thể thật, nên lỗi nằm ở việc chọn vùng bằng chứng chứ không phải quy ước toạ độ. Không được sửa gold cho khớp output của model.
-  - Sweet spot chỉ là khuyến nghị trong report; main/stress không gửi `max_pixels` nên chạy ở mặc định 401408 của notebook.
+  - Chi phí không tăng đều: peak memory chỉ tăng ~200 MB (2878 → 3079 MB) vì phần lớn VRAM là trọng số model 4-bit; latency tăng từ ~4.6 s lên ~6.0 s ở 802816 (lần 1 đo được 14.7 s ở mức này — mỗi mức chỉ đo 1 lần nên latency dao động mạnh, ví dụ 200704 chậm hơn 401408).
+  - Sweet spot là ngưỡng độ phân giải: ở 100352 (ảnh còn 384×256, 96 token) lỗ thủng quá nhỏ nên model khoanh lệch sang trái (x 377–500 so với gold 638–827), IoU = 0. Từ 200704 trở lên box bám đúng lỗ thủng (IoU 0.63–0.71). Tăng tiếp budget không làm box tốt hơn (IoU còn giảm nhẹ, nằm trong dao động 1 lần đo) nhưng tốn gấp 2–4 lần token, nên 200704 là mức rẻ nhất vẫn giữ được bằng chứng.
+  - Sweet spot chỉ đo được khi vùng bằng chứng không mơ hồ. Lần 1, ảnh có hai chỗ hư hại (nắp trên bị rách, lỗ thủng góc dưới phải) mà prompt chỉ hỏi chung "the visible damage", nên model khoanh nắp rách hoặc cả thùng, IoU ≈ 0 ở mọi mức. IoU ≈ 0 khi đó không phải converter sai: box rơi đúng lên vật thể thật. `evidence_hint` là input mô tả vùng cần khoanh (gold box giữ nguyên, không sửa nhãn theo output) và đã đưa sweep về đúng thứ cần đo.
+  - Sweet spot chỉ là khuyến nghị trong report; main/stress không gửi `max_pixels` nên vẫn chạy ở mặc định 401408 của notebook.
 - Khó khăn và cách xử lý:
   - `run_lab.py ping` báo `ModuleNotFoundError: No module named 'openai'` do thư viện chưa cài vào đúng bản Python đang chạy; xử lý bằng `python -m pip install -r requirements.txt`.
-  - Mọi lệnh gọi model ghi nối vào cùng `raw_traces.jsonl`, nên trước khi sweep đã báo nhóm tạm dừng probe/main/stress, `git pull` lấy converter của Bước 3, chạy xong commit và push ngay để giữ chuỗi hash không gãy.
-  - Sweep không ra sweet spot: nhóm cân nhắc đổi ảnh sweep hoặc thêm `evidence_hint`, nhưng chọn giữ nguyên kết quả và phân tích trung thực thay vì chỉnh input sau khi đã thấy output của model.
+  - Mọi lệnh gọi model ghi nối vào cùng `raw_traces.jsonl`, nên trước mỗi lần sweep đã báo nhóm tạm dừng probe/main/stress, `git pull`, chạy xong commit và push ngay để giữ chuỗi hash không gãy. Chạy lại sweep ghi đè `token_sweep.csv` nhưng không xoá trace cũ.
+  - Lần 1 không ra sweet spot: vẽ box gold và box dự đoán lên ảnh để tìm nguyên nhân (hai vùng hư hại, prompt mơ hồ), sau đó thêm `evidence_hint` mô tả lỗ thủng cho ảnh sweep — không đổi ảnh, không đổi gold box — rồi chạy lại.
 
 ## HoVaTen-MSSV
 
